@@ -1,0 +1,73 @@
+name: Build SpySpotter Desktop (Linux, Windows, macOS)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform_name: linux
+            pt_url: https://dl.google.com/android/repository/platform-tools-latest-linux.zip
+          - os: windows-latest
+            platform_name: windows
+            pt_url: https://dl.google.com/android/repository/platform-tools-latest-windows.zip
+          - os: macos-latest
+            platform_name: macos
+            pt_url: https://dl.google.com/android/repository/platform-tools-latest-darwin.zip
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Tkinter (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y python3-tk
+
+      - name: Download & bundle official Android Platform Tools (ADB)
+        shell: bash
+        run: |
+          mkdir -p vendor
+          curl -fsSL "${{ matrix.pt_url }}" -o platform-tools.zip
+          unzip -q platform-tools.zip -d vendor
+          rm -f platform-tools.zip
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Build Standalone App
+        run: pyinstaller --clean --noconfirm spyspotter_desktop.spec
+
+      - name: Package Artifact (Linux/Windows)
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          cd dist
+          if [ "${{ matrix.platform_name }}" = "windows" ]; then
+            7z a "../SpySpotterDesktop-windows.zip" SpySpotterDesktop
+          else
+            tar -czf "../SpySpotterDesktop-linux.tar.gz" SpySpotterDesktop
+          fi
+
+      - name: Package Artifact (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cd dist
+          zip -ry "../SpySpotterDesktop-macos.zip" SpySpotterDesktop.app
+
+      - name: Upload Release Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpySpotterDesktop-${{ matrix.platform_name }}
+          path: SpySpotterDesktop-*
